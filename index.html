@@ -42,6 +42,13 @@
 <div class="wrap">
   <div class="card">
     <h2>APPLICANT PROFILE</h2>
+    <label>Load sample applicant (template)</label>
+    <select id="persona" onchange="loadPersona()">
+      <option value="">— choose a template —</option>
+      <option value="p1">Rakesh Kumar — salaried, prime (PAN ABCPK3821F)</option>
+      <option value="p2">Meena R — self-employed, thin file (PAN AEFPM9174C)</option>
+      <option value="p3">Arjun S — young first-buyer (PAN BQJPA5510K)</option>
+    </select>
     <label>Gross monthly income (Rs)</label>
     <input type="number" id="income" value="85000">
     <label>Existing monthly EMIs / obligations (Rs)</label>
@@ -84,6 +91,8 @@
     <div id="ai" class="ai">Enter applicant details and press ASSESS ELIGIBILITY.</div>
     <h2 style="margin-top:16px">DOCUMENT CHECKLIST</h2>
     <div id="docs" class="docs">—</div>
+    <h2 style="margin-top:16px">KNOWLEDGE GRAPH — LOAN BOOK RADAR (BigQuery)</h2>
+    <div id="kg" class="docs">loading graph from BigQuery...</div>
     <h2 style="margin-top:16px">ASK LOANCARE — AI AGENT (Google ADK)</h2>
     <div id="chatlog" class="ai" style="max-height:220px;overflow-y:auto">Ask anything about this file — e.g. "What if income is 1.2L?", "EMI for 50 lakh at 9% for 25 years?", "Which documents for self-employed?"</div>
     <div style="display:flex;gap:8px;margin-top:8px">
@@ -218,6 +227,61 @@ function assess() {
   document.getElementById("docs").textContent = docsEmp + " " + docsCommon;
 }
 
+const PERSONAS = {
+  p1: { name: "Rakesh Kumar", pan: "ABCPK3821F",
+        salarySlip: "Basic 42,500 + HRA 21,250 + Allowances 21,250 = Gross 85,000",
+        income: 85000, emis: 8000, score: 760, age: 34, emp: "salaried",
+        pvalue: 5500000, tenure: 20, rate: 8.5 },
+  p2: { name: "Meena R (Meena Traders)", pan: "AEFPM9174C",
+        salarySlip: "Business income avg 65,000/month per ITR (3 yrs)",
+        income: 65000, emis: 15000, score: 684, age: 41, emp: "self",
+        pvalue: 4200000, tenure: 15, rate: 9.25 },
+  p3: { name: "Arjun S", pan: "BQJPA5510K",
+        salarySlip: "Basic 22,500 + HRA 11,250 + Allowances 11,250 = Gross 45,000",
+        income: 45000, emis: 2000, score: 712, age: 26, emp: "salaried",
+        pvalue: 2800000, tenure: 25, rate: 8.4 }
+};
+let currentPersona = null;
+function loadPersona(){
+  const p = PERSONAS[document.getElementById("persona").value];
+  if (!p) { currentPersona = null; return; }
+  currentPersona = p;
+  document.getElementById("income").value = p.income;
+  document.getElementById("emis").value = p.emis;
+  document.getElementById("score").value = p.score;
+  document.getElementById("age").value = p.age;
+  document.getElementById("pvalue").value = p.pvalue;
+  document.getElementById("tenure").value = p.tenure;
+  document.getElementById("rate").value = p.rate;
+  document.getElementById("emp").value = p.emp;
+  assess();
+}
+function formCtx(){
+  let ctx = "income Rs " + document.getElementById("income").value +
+    "/mo, existing EMIs Rs " + document.getElementById("emis").value +
+    ", score " + document.getElementById("score").value +
+    ", age " + document.getElementById("age").value + ", " +
+    document.getElementById("emp").value + ", property Rs " +
+    document.getElementById("pvalue").value + ", tenure " +
+    document.getElementById("tenure").value + "y at " +
+    document.getElementById("rate").value + "%";
+  if (currentPersona) ctx = "Applicant " + currentPersona.name + " (PAN " +
+    currentPersona.pan + "; salary slip: " + currentPersona.salarySlip +
+    "); " + ctx;
+  return ctx;
+}
+function loadGraph(){
+  fetch("/api/graph").then(r => r.ok ? r.json() : Promise.reject())
+    .then(d => {
+      const el = document.getElementById("kg");
+      if (!d.alerts_found) { el.textContent = "No duplicate-PAN or double-pledge alerts in the loan book."; return; }
+      el.textContent = d.alerts.map(a => "ALERT: " + a.shared_entity +
+        " (" + a.relation + ") shared by " + a.applicants.join(", ") +
+        " — " + a.signal).join("  |  ");
+    }).catch(() => { document.getElementById("kg").textContent =
+      "graph available in the deployed version only."; });
+}
+loadGraph();
 let chatSession = Math.random().toString(36).slice(2);
 function sendChat(){
   const inp = document.getElementById("chatin");
@@ -231,7 +295,7 @@ function sendChat(){
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session: chatSession, message: q,
-                           context: window._ctx || null })
+                           context: formCtx() })
   }).then(r => r.ok ? r.json() : Promise.reject())
     .then(d => {
       log.textContent = log.textContent.replace(/AGENT: thinking\.\.\.$/,

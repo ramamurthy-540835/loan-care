@@ -148,6 +148,80 @@ def document_checklist(employment_type: str) -> dict:
     return {"documents": emp + common}
 
 
+TABLE_APPS = f"{PROJECT}.loancare_demo.applications"
+_bq_client = None
+
+
+def bq():
+    global _bq_client
+    if _bq_client is None:
+        from google.cloud import bigquery
+        _bq_client = bigquery.Client(project=PROJECT)
+    return _bq_client
+
+
+def loan_graph_ontology() -> dict:
+    """Describe the loan-portfolio knowledge graph stored in BigQuery.
+
+    Ontology: Applicant, PAN, Employer, Property nodes; HAS_PAN, WORKS_AT,
+    PLEDGES edges, materialised as BigQuery view loancare_demo.graph_edges
+    over the applications table.
+
+    Returns:
+        dict with ontology description and live edge counts.
+    """
+    edges = {r.relation: r.n for r in bq().query(
+        f"SELECT relation, COUNT(*) n FROM "
+        f"`{PROJECT}.loancare_demo.graph_edges` GROUP BY 1").result()}
+    return {"ontology": {
+        "node_types": ["Applicant", "PAN", "Employer", "Property"],
+        "edge_relations": {"HAS_PAN": "Applicant -> PAN",
+                           "WORKS_AT": "Applicant -> Employer",
+                           "PLEDGES": "Applicant -> Property"},
+        "fraud_signals": ["one PAN used by multiple applicant identities",
+                          "one property pledged on multiple applications"]},
+        "live_counts": {"edges": edges},
+        "storage": f"BigQuery view {PROJECT}.loancare_demo.graph_edges"}
+
+
+def applicant_fraud_check() -> dict:
+    """Detect duplicate/fraud signals in the loan book via the graph.
+
+    Finds PANs shared by multiple applicant identities and properties
+    pledged on multiple applications, from the BigQuery knowledge graph.
+
+    Returns:
+        dict with alerts, each naming the shared entity, relation,
+        applicants involved and their applications.
+    """
+    q = f"""
+    SELECT e.dst_node entity, e.relation,
+           ARRAY_AGG(DISTINCT e.src_node) applicants
+    FROM `{PROJECT}.loancare_demo.graph_edges` e
+    WHERE e.relation IN ('HAS_PAN', 'PLEDGES')
+    GROUP BY 1, 2
+    HAVING COUNT(DISTINCT e.src_node) > 1
+    """
+    alerts = []
+    for r in bq().query(q).result():
+        ids = [i for i in r.applicants if i.replace("-", "").isalnum()]
+        in_list = ", ".join(f"'{i}'" for i in ids)
+        apps = [dict(name=a.name, app_id=a.app_id,
+                     requested_amount=float(a.requested_amount))
+                for a in bq().query(
+                    f"SELECT name, app_id, requested_amount FROM "
+                    f"`{TABLE_APPS}` WHERE applicant_id IN ({in_list})"
+                ).result()]
+        signal = ("one PAN used by multiple applicant identities"
+                  if r.relation == "HAS_PAN" else
+                  "one property pledged on multiple applications")
+        alerts.append({"shared_entity": r.entity, "relation": r.relation,
+                       "applicants": list(r.applicants),
+                       "applications": apps, "signal": signal})
+    return {"alerts_found": len(alerts), "alerts": alerts,
+            "source": "knowledge graph over " + TABLE_APPS}
+
+
 # ----------------------- ADK agent wiring -----------------------
 
 AGENT_ERR = None
@@ -163,7 +237,8 @@ try:
         description="Home-loan eligibility agent for DSAs and loan officers",
         instruction=SYSTEM,
         tools=[home_loan_eligibility, compute_emi, rbi_ltv_cap,
-               document_checklist],
+               document_checklist, loan_graph_ontology,
+               applicant_fraud_check],
     )
     _sessions = InMemorySessionService()
     _runner = Runner(agent=_agent, app_name="loancare",
@@ -237,6 +312,14 @@ def home():
 def healthz():
     return jsonify({"ok": True, "agent": "adk" if _runner else "rest-only",
                     "agent_error": AGENT_ERR})
+
+
+@app.get("/api/graph")
+def graph():
+    try:
+        return jsonify(applicant_fraud_check())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 503
 
 
 @app.post("/api/explain")
