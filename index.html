@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nature Labs LoanCare — Home Loan Eligibility AI (Demo)</title>
+<style>
+  :root { --navy:#0b2447; --navy2:#122f5c; --gold:#c9980f; --lightgold:#e9d9a0; --ok:#1a7f4e; --warn:#b36b00; --bad:#9e2121; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',Arial,sans-serif; }
+  body { background:var(--navy); color:#fff; min-height:100vh; }
+  header { background:var(--gold); color:var(--navy); padding:14px 28px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:1.25rem; }
+  header .tag { font-size:.8rem; font-weight:700; background:var(--navy); color:#fff; padding:4px 12px; border-radius:14px; }
+  .wrap { max-width:1100px; margin:26px auto; padding:0 18px; display:grid; grid-template-columns:420px 1fr; gap:22px; }
+  @media (max-width:900px){ .wrap{ grid-template-columns:1fr; } }
+  .card { background:var(--navy2); border-radius:12px; padding:22px; box-shadow:0 4px 18px rgba(0,0,0,.35); }
+  .card h2 { color:var(--lightgold); font-size:1.02rem; margin-bottom:14px; letter-spacing:.5px; }
+  label { display:block; font-size:.8rem; color:#b9c6da; margin:10px 0 4px; }
+  input, select { width:100%; padding:9px 10px; border-radius:7px; border:1px solid #2c4a7c; background:#0e2a52; color:#fff; font-size:.95rem; }
+  input:focus, select:focus { outline:2px solid var(--gold); }
+  button { width:100%; margin-top:18px; padding:12px; border:0; border-radius:8px; background:var(--gold); color:var(--navy); font-weight:800; font-size:1rem; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  .verdict { padding:14px 16px; border-radius:9px; font-weight:800; font-size:1.05rem; margin-bottom:14px; display:none; }
+  .v-ok { background:var(--ok); } .v-warn { background:var(--warn); } .v-bad { background:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; margin-bottom:14px; }
+  td { padding:7px 8px; border-bottom:1px solid #27446f; }
+  td:first-child { color:#b9c6da; } td:last-child { text-align:right; font-weight:700; }
+  .ai { background:#0e2a52; border-left:4px solid var(--gold); border-radius:8px; padding:14px 16px; font-size:.9rem; line-height:1.55; color:#dce6f5; white-space:pre-line; }
+  .docs { font-size:.85rem; color:#cdd9ec; line-height:1.7; }
+  footer { text-align:center; font-size:.72rem; color:#8aa0c0; padding:20px; line-height:1.6; }
+  .gcp { margin-top:14px; font-size:.78rem; color:var(--lightgold); text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NATURE LABS &nbsp;LoanCare&trade;</h1>
+  <span>Home Loan Eligibility AI — for DSAs &amp; Loan Officers</span>
+  <span class="tag">USE CASE: MASTECH DIGITAL</span>
+  <span class="tag">DEMO — NO REAL DATA</span>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>APPLICANT PROFILE</h2>
+    <label>Gross monthly income (Rs)</label>
+    <input type="number" id="income" value="85000">
+    <label>Existing monthly EMIs / obligations (Rs)</label>
+    <input type="number" id="emis" value="8000">
+    <label>Credit bureau score</label>
+    <input type="number" id="score" value="760" min="300" max="900">
+    <label>Applicant age (years)</label>
+    <input type="number" id="age" value="34">
+    <label>Property value (Rs)</label>
+    <input type="number" id="pvalue" value="5500000">
+    <label>Requested tenure (years)</label>
+    <input type="number" id="tenure" value="20" max="30">
+    <label>Interest rate (% p.a.)</label>
+    <input type="number" id="rate" value="8.5" step="0.05">
+    <label>Employment type</label>
+    <select id="emp">
+      <option value="salaried">Salaried</option>
+      <option value="self">Self-employed</option>
+    </select>
+    <button onclick="assess()">ASSESS ELIGIBILITY</button>
+    <div class="gcp">Production: Vertex AI (Gemini) agent on Google Cloud<br>Demo: rules engine runs fully in this page</div>
+  </div>
+
+  <div class="card">
+    <h2>ELIGIBILITY RESULT</h2>
+    <div id="verdict" class="verdict"></div>
+    <table id="results" style="display:none">
+      <tr><td>Applicable FOIR cap</td><td id="foir"></td></tr>
+      <tr><td>EMI capacity (after obligations)</td><td id="cap"></td></tr>
+      <tr><td>Loan possible from income</td><td id="byIncome"></td></tr>
+      <tr><td>RBI LTV cap for this property</td><td id="ltv"></td></tr>
+      <tr><td>Loan possible from property (LTV)</td><td id="byLtv"></td></tr>
+      <tr><td>Effective tenure (age-capped)</td><td id="effTen"></td></tr>
+      <tr><td><b style="color:#e9d9a0">MAXIMUM ELIGIBLE LOAN</b></td><td id="maxLoan" style="color:#e9d9a0"></td></tr>
+      <tr><td>EMI at maximum loan</td><td id="emiMax"></td></tr>
+      <tr><td>Indicative rate adjustment (score band)</td><td id="rateAdj"></td></tr>
+      <tr><td>Indicative DSA payout (0.35%)</td><td id="dsa"></td></tr>
+    </table>
+    <h2 style="margin-top:8px">AI EXPLANATION</h2>
+    <div id="ai" class="ai">Enter applicant details and press ASSESS ELIGIBILITY.</div>
+    <h2 style="margin-top:16px">DOCUMENT CHECKLIST</h2>
+    <div id="docs" class="docs">—</div>
+  </div>
+</div>
+
+<footer>
+  Nature Labs LoanCare is decision-support software for lending professionals. It is not a lender, broker or financial adviser;
+  final sanction rests solely with the lending institution. Demo figures are illustrative. RBI LTV slabs: &le;Rs 30L — 90% · Rs 30–75L — 80% · &gt;Rs 75L — 75%.<br>
+  &copy; 2026 Nature Labs · Built on Google Cloud · UNGM Vendor 431600
+</footer>
+
+<script>
+const fmt = n => "Rs " + Math.round(n).toLocaleString("en-IN");
+
+function emiOf(p, annualRate, years) {
+  const r = annualRate / 1200, n = years * 12;
+  return p * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1);
+}
+function principalOf(emi, annualRate, years) {
+  const r = annualRate / 1200, n = years * 12;
+  return emi * (Math.pow(1 + r, n) - 1) / (r * Math.pow(1 + r, n));
+}
+
+function assess() {
+  const income = +document.getElementById("income").value || 0;
+  const emis   = +document.getElementById("emis").value || 0;
+  const score  = +document.getElementById("score").value || 0;
+  const age    = +document.getElementById("age").value || 0;
+  const pvalue = +document.getElementById("pvalue").value || 0;
+  const tenure = +document.getElementById("tenure").value || 0;
+  const rate   = +document.getElementById("rate").value || 8.5;
+  const emp    = document.getElementById("emp").value;
+
+  // FOIR slab
+  let foir = income < 25000 ? 0.40 : income < 50000 ? 0.45 : income < 100000 ? 0.50 : 0.55;
+  if (emp === "self") foir -= 0.05;
+
+  // score band
+  let band, adj, scoreOk = true;
+  if (score < 650) { band = "Below 650 — refer/decline"; adj = "N/A"; scoreOk = false; }
+  else if (score < 700) { band = "650–699"; adj = "+0.50%"; }
+  else if (score < 750) { band = "700–749"; adj = "base rate"; }
+  else { band = "750+"; adj = "−0.25% (best)"; }
+
+  // age-capped tenure (retirement 60 salaried / 65 self-employed)
+  const retire = emp === "salaried" ? 60 : 65;
+  const effTen = Math.max(0, Math.min(tenure, retire - age, 30));
+
+  // capacity
+  const capacity = Math.max(0, income * foir - emis);
+  const byIncome = effTen > 0 ? principalOf(capacity, rate, effTen) : 0;
+
+  // RBI LTV slab
+  const ltv = pvalue <= 3000000 ? 0.90 : pvalue <= 7500000 ? 0.80 : 0.75;
+  const byLtv = pvalue * ltv;
+
+  const maxLoan = Math.min(byIncome, byLtv);
+  const emiMax = maxLoan > 0 && effTen > 0 ? emiOf(maxLoan, rate, effTen) : 0;
+
+  // verdict
+  const v = document.getElementById("verdict");
+  v.style.display = "block";
+  let verdictText, vClass, aiTone;
+  if (!scoreOk) { verdictText = "NOT ELIGIBLE — credit score below cutoff"; vClass = "v-bad"; aiTone = "decline"; }
+  else if (effTen < 5) { verdictText = "REFER — tenure too short at this age"; vClass = "v-warn"; aiTone = "refer"; }
+  else if (maxLoan < 500000) { verdictText = "REFER — eligible amount below minimum ticket"; vClass = "v-warn"; aiTone = "refer"; }
+  else { verdictText = "ELIGIBLE — up to " + fmt(maxLoan); vClass = "v-ok"; aiTone = "approve"; }
+  v.className = "verdict " + vClass;
+  v.textContent = verdictText;
+
+  document.getElementById("results").style.display = "table";
+  document.getElementById("foir").textContent = (foir * 100).toFixed(0) + "% of income";
+  document.getElementById("cap").textContent = fmt(capacity) + "/month";
+  document.getElementById("byIncome").textContent = fmt(byIncome);
+  document.getElementById("ltv").textContent = (ltv * 100).toFixed(0) + "%";
+  document.getElementById("byLtv").textContent = fmt(byLtv);
+  document.getElementById("effTen").textContent = effTen + " years";
+  document.getElementById("maxLoan").textContent = fmt(maxLoan);
+  document.getElementById("emiMax").textContent = fmt(emiMax) + "/month";
+  document.getElementById("rateAdj").textContent = band + " → " + adj;
+  document.getElementById("dsa").textContent = fmt(maxLoan * 0.0035);
+
+  // AI explanation (template — production replaces with Gemini via Vertex AI)
+  let ai = "";
+  if (aiTone === "decline") {
+    ai = "Assessment: the bureau score of " + score + " is below the standard home-loan cutoff of 650, so this file should not be logged in as-is.\n\nRecommended path for the DSA: (1) pull the full bureau report and identify the drag — recent DPDs, high utilisation or unresolved disputes; (2) 3–6 months of corrective behaviour typically lifts a borderline score; (3) consider a co-applicant with a 750+ score, which many lenders accept to cure the file.";
+  } else {
+    const binding = byIncome < byLtv ? "income (FOIR)" : "property value (LTV)";
+    ai = "Assessment: this applicant can service " + fmt(capacity) + " of EMI per month at a " + (foir * 100).toFixed(0) + "% FOIR cap. Over " + effTen + " years at " + rate + "%, income supports " + fmt(byIncome) + "; the RBI LTV cap (" + (ltv * 100).toFixed(0) + "% of " + fmt(pvalue) + ") allows " + fmt(byLtv) + ".\n\nThe binding constraint is " + binding + ", so the maximum sanctionable amount is " + fmt(maxLoan) + " with an EMI of " + fmt(emiMax) + ".\n\nScore band " + band + " — indicative pricing " + adj + "." + (aiTone === "refer" ? "\n\nThis file is a REFER: " + verdictText.replace("REFER — ", "") + ". Consider a co-applicant to extend tenure or improve capacity." : "\n\nFile quality is sanction-grade; log in with the full document set below.");
+  }
+  document.getElementById("ai").textContent = ai;
+
+  // Upgrade explanation with live Gemini (Vertex AI) when backend is available
+  try {
+    fetch("/api/explain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        income, emis, score, age, emp, pvalue, tenure, rate,
+        foir: (foir * 100).toFixed(0),
+        capacity: Math.round(capacity),
+        byIncome: Math.round(byIncome),
+        ltv: (ltv * 100).toFixed(0),
+        byLtv: Math.round(byLtv),
+        effTen, maxLoan: Math.round(maxLoan),
+        emiMax: Math.round(emiMax),
+        verdict: verdictText
+      })
+    }).then(r => r.ok ? r.json() : Promise.reject())
+      .then(d => {
+        if (d && d.text) {
+          document.getElementById("ai").textContent =
+            d.text + "\n\n— Gemini via Vertex AI (Google Cloud)";
+        }
+      }).catch(() => {}); // offline/local: keep rules-engine explanation
+  } catch (e) {}
+
+  const docsCommon = "• KYC: PAN, Aadhaar, photo • Bank statements (6 months) • Property: sale agreement, title deed chain, EC, approved plan • Processing: application form, CERSAI/CKYC consent";
+  const docsEmp = emp === "salaried"
+    ? "• Salary slips (3 months) • Form 16 / ITR (2 years) • Employer ID"
+    : "• ITR with computation (3 years) • Audited financials • GST returns (12 months) • Business proof";
+  document.getElementById("docs").textContent = docsEmp + " " + docsCommon;
+}
+</script>
+</body>
+</html>
