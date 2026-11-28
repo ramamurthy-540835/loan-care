@@ -172,6 +172,17 @@ except Exception as e:  # keep container alive; REST fallback still works
     AGENT_ERR = str(e)
     _runner = None
 
+if _runner:
+    import threading
+
+    def _warmup():
+        try:
+            asyncio.run(_ask("warmup", "Reply with OK only."))
+        except Exception:
+            pass
+
+    threading.Thread(target=_warmup, daemon=True).start()
+
 
 async def _ask(session_id: str, text: str) -> str:
     try:
