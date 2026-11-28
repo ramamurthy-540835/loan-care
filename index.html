@@ -62,7 +62,7 @@
       <option value="self">Self-employed</option>
     </select>
     <button onclick="assess()">ASSESS ELIGIBILITY</button>
-    <div class="gcp">Production: Vertex AI (Gemini) agent on Google Cloud<br>Demo: rules engine runs fully in this page</div>
+    <div class="gcp">Agent: Google ADK (Agent Development Kit) + Vertex AI Gemini<br>Rules engine exposed to the agent as ADK tools</div>
   </div>
 
   <div class="card">
@@ -84,6 +84,12 @@
     <div id="ai" class="ai">Enter applicant details and press ASSESS ELIGIBILITY.</div>
     <h2 style="margin-top:16px">DOCUMENT CHECKLIST</h2>
     <div id="docs" class="docs">—</div>
+    <h2 style="margin-top:16px">ASK LOANCARE — AI AGENT (Google ADK)</h2>
+    <div id="chatlog" class="ai" style="max-height:220px;overflow-y:auto">Ask anything about this file — e.g. "What if income is 1.2L?", "EMI for 50 lakh at 9% for 25 years?", "Which documents for self-employed?"</div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <input id="chatin" placeholder="Ask the agent..." style="flex:1;margin:0" onkeydown="if(event.key==='Enter')sendChat()">
+      <button style="width:110px;margin:0" onclick="sendChat()">ASK</button>
+    </div>
   </div>
 </div>
 
@@ -193,17 +199,49 @@ function assess() {
     }).then(r => r.ok ? r.json() : Promise.reject())
       .then(d => {
         if (d && d.text) {
-          document.getElementById("ai").textContent =
-            d.text + "\n\n— Gemini via Vertex AI (Google Cloud)";
+          const src = d.source === "adk-agent"
+            ? "— Google ADK agent (Vertex AI Gemini)"
+            : "— Gemini via Vertex AI (Google Cloud)";
+          document.getElementById("ai").textContent = d.text + "\n\n" + src;
         }
       }).catch(() => {}); // offline/local: keep rules-engine explanation
   } catch (e) {}
+
+  window._ctx = "income Rs " + income + "/mo, existing EMIs Rs " + emis +
+    ", score " + score + ", age " + age + ", " + emp +
+    ", property Rs " + pvalue + ", tenure " + tenure + "y at " + rate + "%";
 
   const docsCommon = "• KYC: PAN, Aadhaar, photo • Bank statements (6 months) • Property: sale agreement, title deed chain, EC, approved plan • Processing: application form, CERSAI/CKYC consent";
   const docsEmp = emp === "salaried"
     ? "• Salary slips (3 months) • Form 16 / ITR (2 years) • Employer ID"
     : "• ITR with computation (3 years) • Audited financials • GST returns (12 months) • Business proof";
   document.getElementById("docs").textContent = docsEmp + " " + docsCommon;
+}
+
+let chatSession = Math.random().toString(36).slice(2);
+function sendChat(){
+  const inp = document.getElementById("chatin");
+  const log = document.getElementById("chatlog");
+  const q = inp.value.trim();
+  if (!q) return;
+  inp.value = "";
+  log.textContent += "\n\nYOU: " + q + "\nAGENT: thinking...";
+  log.scrollTop = log.scrollHeight;
+  fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session: chatSession, message: q,
+                           context: window._ctx || null })
+  }).then(r => r.ok ? r.json() : Promise.reject())
+    .then(d => {
+      log.textContent = log.textContent.replace(/AGENT: thinking\.\.\.$/,
+        "AGENT: " + (d.text || "(no answer)"));
+      log.scrollTop = log.scrollHeight;
+    })
+    .catch(() => {
+      log.textContent = log.textContent.replace(/AGENT: thinking\.\.\.$/,
+        "AGENT: available in the deployed version (Cloud Run) only.");
+    });
 }
 </script>
 </body>
