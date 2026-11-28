@@ -303,11 +303,17 @@ def rest_fallback(prompt: str) -> str:
 # ----------------------- HTTP endpoints -----------------------
 
 @app.get("/")
+@app.get("/app")
 def home():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "index.html")
     with open(path, encoding="utf-8") as f:
         html = f.read()
+    rev = os.environ.get("K_REVISION", "local")
+    stamp = ("<div style='position:fixed;bottom:4px;right:8px;"
+             "font-size:10px;color:#8aa0c0;z-index:99'>build " + rev +
+             "</div></body>")
+    html = html.replace("</body>", stamp)
     resp = app.response_class(html, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
