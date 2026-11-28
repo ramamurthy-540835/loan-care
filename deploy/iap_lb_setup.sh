@@ -24,7 +24,7 @@ echo "== 3. Self-signed certificate for $HOST (demo; swap for managed cert + rea
 if ! gcloud compute ssl-certificates describe "$NAME-cert" --global --project "$PROJECT" >/dev/null 2>&1; then
   TMP=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
-    -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -subj "/CN=$HOST" \
+    -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -subj "//CN=$HOST" \
     -addext "subjectAltName=DNS:$HOST"
   gcloud compute ssl-certificates create "$NAME-cert" --global --project "$PROJECT" \
     --certificate "$TMP/cert.pem" --private-key "$TMP/key.pem"
