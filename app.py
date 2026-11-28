@@ -304,8 +304,10 @@ def rest_fallback(prompt: str) -> str:
 
 @app.get("/")
 def home():
-    return send_from_directory(os.path.dirname(os.path.abspath(__file__)),
+    resp = send_from_directory(os.path.dirname(os.path.abspath(__file__)),
                                "index.html")
+    resp.headers["Cache-Control"] = "no-store, must-revalidate"
+    return resp
 
 
 @app.get("/healthz")
