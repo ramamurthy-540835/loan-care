@@ -304,9 +304,13 @@ def rest_fallback(prompt: str) -> str:
 
 @app.get("/")
 def home():
-    resp = send_from_directory(os.path.dirname(os.path.abspath(__file__)),
-                               "index.html")
-    resp.headers["Cache-Control"] = "no-store, must-revalidate"
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "index.html")
+    with open(path, encoding="utf-8") as f:
+        html = f.read()
+    resp = app.response_class(html, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    resp.headers["Pragma"] = "no-cache"
     return resp
 
 
